@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture guide - Kroma</title>
+  <meta name="description" content="How Kroma contexts, surfaces, paths, paints, masks, effects, text, SVG and output backends fit together.">
+  <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <img src="../assets/logo.svg" alt="Kroma logo">
+      <span><b>Kroma</b><br><span>2D graphics for PureBasic</span></span>
+    </a>
+    <nav class="nav" aria-label="Main navigation">
+      <a href="index.html">Overview</a>
+      <a href="getting-started.html">Getting started</a>
+      <a class="active" href="guide.html">Guide</a>
+      <a href="api.html">API</a>
+    </nav>
+    <div class="lang" aria-label="Language">
+      <a class="on" href="guide.html">EN</a>
+      <a href="../ru/guide.html">RU</a>
+    </div>
+    <button class="menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+  </div>
+</header>
+
+<main class="wrap doc">
+  <aside class="toc">
+    <h4>On this page</h4>
+    <a href="#model">Mental model</a>
+    <a href="#surface">Surface and pixels</a>
+    <a href="#contexts">Contexts</a>
+    <a href="#coordinates">Coordinates and transforms</a>
+    <a href="#state">State and clipping</a>
+    <a href="#paths">Paths</a>
+    <a href="#paints">Paints and gradients</a>
+    <a href="#drawing">Drawing primitives</a>
+    <a href="#text">Text</a>
+    <a href="#images">Images and effects</a>
+    <a href="#masks">Masks</a>
+    <a href="#svg">SVG</a>
+    <a href="#outputs">Outputs and interop</a>
+    <a href="#performance">Performance and threads</a>
+    <a href="#limits">Limits and guarantees</a>
+  </aside>
+
+  <article class="prose">
+    <h1>Architecture guide</h1>
+    <p class="lead muted">Kroma is intentionally small at the API level and explicit underneath: one surface, one context, one rasterizer, and a small set of opaque handles.</p>
+
+    <h2 id="model">Mental model</h2>
+    <p>Everything begins with a <code>KImage</code>: a 32-bit RGBA buffer with a width, height, stride and reference count. A <code>KContext</code> binds a drawing state to that image and records paths, paints, clips and transforms. Commands are rasterized immediately into the surface; there is no retained scene graph and no deferred GPU command list.</p>
+    <pre><code>KImage  ->  KContext  ->  rasterizer  ->  surface  ->  backend
+                                  ^
+                           path / paint / clip</code></pre>
+    <p>Text, gradients, masks and effects all use the same surface. A mask is a byte-per-pixel buffer, not a second rendering path. A gradient is sampled per pixel through the current transform. An effect is a plain image operation with optional mask and rectangle parameters.</p>
+
+    <h2 id="surface">Surface and pixels</h2>
+    <p>Kroma's native pixel layout is <code>$AABBGGRR</code>, the same layout used by PureBasic's 32-bit images and by <code>RGBA()</code>. The low byte is red, the high byte is alpha. <code>Red()</code>, <code>Green()</code>, <code>Blue()</code> and <code>Alpha()</code> work directly on Kroma colours.</p>
+    <pre><code>c = Kroma::Color(20, 140, 220, 200)   ; opaque-ish blue
+Debug Red(c)                          ; 20
+Debug Green(c)                        ; 140
+Debug Blue(c)                         ; 220
+Debug Alpha(c)                        ; 200</code></pre>
+    <p>Use <code>GetPixel</code> and <code>SetPixel</code> for individual pixels, <code>ImagePixels</code> and <code>ImageStride</code> for direct access, and <code>ClearImage</code>, <code>CopyImageTo</code>, <code>CopyImageRect</code> and <code>GrabImageRect</code> for bulk work. Pixel writes are guarded by an image lock, so images can be shared between contexts on different threads as long as no single context is used concurrently.</p>
+
+    <h2 id="contexts">Contexts</h2>
+    <p><code>Begin</code> and the <code>Begin*</code> output functions create or reuse a context and make it current. <code>Finish</code> releases it and, for a backend, presents the result. Always pair them:</p>
+    <pre><code>*ctx = Kroma::Begin(*img)
+Kroma::Clear(Kroma::Color(12, 16, 30), *ctx)
+Kroma::FillCircle(320, 180, 120, Kroma::Color(94, 242, 214), *ctx)
+Kroma::Finish(*ctx)</code></pre>
+    <p>Most procedures accept an optional <code>*ctx</code> argument. When omitted, they use the current context. Passing the context explicitly is recommended inside helper procedures: it keeps the active context stable when another <code>Begin</code> is used for an off-screen tile.</p>
+    <div class="note"><b>Off-screen composition.</b> <code>BeginOutput</code> creates a detached surface and a context for it. Draw, call <code>Flush</code> or <code>Finish</code>, and clone <code>ContextImage</code> before finishing if you need the pixels afterwards.</div>
+    <p>Useful lifecycle helpers: <code>CurrentContext</code>, <code>ContextImage</code>, <code>ContextWidth</code>, <code>ContextHeight</code>, <code>Flush</code> and <code>Present</code>.</p>
+
+    <h2 id="coordinates">Coordinates and transforms</h2>
+    <p>Coordinates are in pixels with the origin at the top-left and Y increasing downward. The context matrix is affine and includes translation, rotation, scale and skew. Transforms compose onto the current matrix:</p>
+    <pre><code>Kroma::SaveState(*ctx)
+Kroma::TranslateContext(400, 300)
+Kroma::RotateContextDeg(18)
+Kroma::ScaleContext(1.2, 0.8)
+Kroma::FillRoundRect(-90, -50, 180, 100, 18, 18, Kroma::Color(90, 168, 255), *ctx)
+Kroma::RestoreState(*ctx)</code></pre>
+    <p>Use <code>GetTransform</code> to read the current matrix, <code>SetTransform</code> to install one, and <code>ResetTransform</code> to return to identity. The matrix helpers are pure value operations: <code>MatrixIdentity</code>, <code>MatrixTranslate</code>, <code>MatrixRotate</code>, <code>MatrixRotateDeg</code>, <code>MatrixScale</code>, <code>MatrixSkew</code>, <code>MatrixMultiply</code>, <code>MatrixInvert</code>, <code>MatrixDecompose</code> and <code>MatrixTransformPoint</code>.</p>
+    <p>When a path is transformed, stroke width is transformed as well. Clip paths are rasterized in device space, so a clipped region remains stable while the matrix changes.</p>
+
+    <h2 id="state">State and clipping</h2>
+    <p>A context stores fill paint, stroke paint, text colour, font, blend mode, global alpha, line width, caps, joins, miter limit, dash pattern, fill rule, clip stack, output options and transform. <code>SaveState</code> / <code>RestoreState</code> push and pop that state.</p>
+    <pre><code>Kroma::SaveState(*ctx)
+Kroma::SetBlendMode(Kroma::#KROMA_BLEND_SCREEN, *ctx)
+Kroma::SetGlobalAlpha(0.6, *ctx)
+Kroma::BlitImage(*texture, 0, 0, 800, 600, 1.0, *ctx)
+Kroma::RestoreState(*ctx)</code></pre>
+    <p>There are two clip styles. Rectangular clipping is cheap and is set with <code>SetClipRect</code>; stack it with <code>PushClipRect</code> and <code>PopClip</code>. Path clipping builds a coverage mask and is set with <code>SetClipPath</code> or <code>PushClipPath</code>. <code>ClearClip</code> removes all clipping.</p>
+    <p>Line options are independent of geometry: <code>SetLineCap</code>, <code>SetLineJoin</code>, <code>SetMiterLimit</code>, <code>SetDash</code>, <code>SetDashPattern</code> and <code>ClearDash</code>.</p>
+
+    <h2 id="paths">Paths</h2>
+    <p><code>KPath</code> is the central geometry type. It holds move, line, quadratic, cubic and close commands; basic shapes are appended as path segments.</p>
+    <pre><code>*p = Kroma::NewPath()
+Kroma::PathMoveTo(*p, 40, 40)
+Kroma::PathLineTo(*p, 300, 40)
+Kroma::PathCubicTo(*p, 360, 40, 360, 220, 300, 220)
+Kroma::PathLineTo(*p, 40, 220)
+Kroma::PathClose(*p)
+
+Kroma::SetFillColor(Kroma::Color(94, 242, 214, 180), *ctx)
+Kroma::FillShape(*p, Kroma::#KROMA_CURRENT, *ctx)
+Kroma::SetStrokeColor(Kroma::Color(255, 255, 255), *ctx)
+Kroma::SetStrokeWidth(3.0, *ctx)
+Kroma::StrokeShape(*p, Kroma::#KROMA_CURRENT, 3.0, *ctx)
+Kroma::FreePath(*p)</code></pre>
+    <p>Shape helpers include <code>PathAddRect</code>, <code>PathAddRoundRect</code>, <code>PathAddCircle</code>, <code>PathAddEllipse</code>, <code>PathAddPolygon</code>, <code>PathAddArc</code>, <code>PathArcTo</code> and <code>PathAddPath</code>. Introspection is available through <code>PathBounds</code>, <code>PathContains</code>, <code>PathPointAt</code>, <code>PathTotalLength</code>, <code>PathIsEmpty</code> and <code>PathTransform</code>. <code>PathFromSVG</code> parses an SVG path data string.</p>
+    <p>Fills use the non-zero rule by default. Switch with <code>SetFillRule(#KROMA_FILL_EVENODD)</code>. Stroke geometry is generated as a union of closed polygons and filled with the non-zero rule, which produces stable joins and caps at any width.</p>
+
+    <h2 id="paints">Paints and gradients</h2>
+    <p>Fill and stroke paints can be solid colours, gradients or textures. Gradient objects are configured once and then installed with <code>SetFillGradient</code> or <code>SetStrokeGradient</code>:</p>
+    <pre><code>*g = Kroma::NewGradient(Kroma::#KROMA_GRADIENT_LINEAR)
+Kroma::GradientAddStop(*g, 0.00, Kroma::Color(94, 242, 214))
+Kroma::GradientAddStop(*g, 0.55, Kroma::Color(90, 168, 255))
+Kroma::GradientAddStop(*g, 1.00, Kroma::Color(176, 107, 255))
+Kroma::GradientSetLinear(*g, 0, 0, 800, 600)
+Kroma::GradientSetSpread(*g, Kroma::#KROMA_SPREAD_REFLECT)
+Kroma::SetFillGradient(*g, *ctx)
+Kroma::FillRoundRect(40, 40, 720, 520, 28, 28, Kroma::#KROMA_CURRENT, *ctx)
+Kroma::FreeGradient(*g)</code></pre>
+    <p>The four gradient types are linear, radial, sweep and diamond. <code>GradientSetOpacity</code> multiplies the stops, <code>GradientSetSpread</code> selects pad, repeat or reflect, and <code>GradientClearStops</code> / <code>GradientStopCount</code> manage the stop list.</p>
+    <p>Textures are ordinary Kroma images sampled through the current transform. <code>SetFillTexture</code> and <code>SetStrokeTexture</code> install them. Texture coordinates wrap by source-image size, which produces tiled brushes without a separate paint mode.</p>
+
+    <h2 id="drawing">Drawing primitives</h2>
+    <p>The drawing layer covers more than the PureBasic 2D Drawing and VectorDrawing commands. Alongside rectangles, rounded rectangles, circles, ellipses, triangles, polygons, lines, arcs, pies, chords and rings you get stars, grids, checkerboards, splines, arrows, shadow rectangles and path-based shapes.</p>
+    <table>
+      <thead><tr><th>Family</th><th>Examples</th></tr></thead>
+      <tbody>
+        <tr><td>Rectangles</td><td><code>FillRect</code>, <code>StrokeRect</code>, <code>FillRoundRect</code>, <code>StrokeRoundRect</code>, <code>FillShadowRect</code></td></tr>
+        <tr><td>Circular</td><td><code>FillCircle</code>, <code>StrokeCircle</code>, <code>FillEllipse</code>, <code>StrokeEllipse</code>, <code>FillRing</code>, <code>StrokeRing</code></td></tr>
+        <tr><td>Angular</td><td><code>DrawArc</code>, <code>FillPie</code>, <code>FillChord</code>, <code>FillStar</code>, <code>StrokeStar</code></td></tr>
+        <tr><td>Polygons</td><td><code>FillTriangle</code>, <code>StrokeTriangle</code>, <code>FillPolygon</code>, <code>StrokePolygon</code>, <code>DrawPolyline</code></td></tr>
+        <tr><td>Curves</td><td><code>DrawCubic</code>, <code>DrawQuadratic</code>, <code>DrawSpline</code>, <code>DrawArrow</code></td></tr>
+        <tr><td>Patterns</td><td><code>FillGrid</code>, <code>FillCheckerboard</code>, <code>FillShape</code>, <code>StrokeShape</code>, <code>DrawShape</code></td></tr>
+      </tbody>
+    </table>
+    <p>All primitives honour the current fill/stroke paint, transform, clip, blend mode, global alpha, dashes and line options.</p>
+
+    <h2 id="text">Text</h2>
+    <p>Fonts are created with <code>NewFont(name, size, flags)</code>; an empty name uses the default family. The font is a handle: set it on a context with <code>SetFont</code> and release it with <code>DestroyFont</code> when done. <code>CloneFont</code>, <code>GetFont</code> and <code>FontInfo</code> support shared or inspected fonts.</p>
+    <pre><code>*title = Kroma::NewFont("Georgia", 34, Kroma::#KROMA_TEXT_BOLD)
+Kroma::SetFont(*title, *ctx)
+Kroma::SetTextColor(Kroma::Color(240, 248, 255), *ctx)
+Kroma::DrawString("Rendered by Kroma", 40, 40, Kroma::#KROMA_CURRENT, *ctx)
+
+Debug Kroma::MeasureTextWidth("Rendered by Kroma", *title)
+Debug Kroma::MeasureTextHeight("Rendered by Kroma", *title)</code></pre>
+    <p>Text placement options include <code>DrawStringRotated</code>, <code>DrawStringBox</code> with horizontal and vertical alignment, <code>DrawStringOnPath</code>, and <code>FillString</code> which paints glyphs with the current fill paint instead of a solid text colour. Use <code>SetTextAlign</code>, <code>SetTextAntialias</code>, <code>TextAscent</code> and <code>TextDescent</code> for finer control.</p>
+    <p>Glyph coverage is cached per context. PB's native text engine returns an opaque rectangle, so Kroma derives coverage from the luminance of the RGB channels rather than the alpha channel.</p>
+
+    <h2 id="images">Images and effects</h2>
+    <p>Images can be scaled, cropped, flipped, rotated, tiled, trimmed and composited. Scaling offers nearest, bilinear, bicubic and Lanczos filters through <code>#KROMA_FILTER_*</code>. <code>ScaleImageFit</code> and <code>ScaleImageCover</code> implement the two common layout policies.</p>
+    <pre><code>*thumb = Kroma::CloneImage(*photo)
+Kroma::ScaleImageCover(*thumb, 320, 200, Kroma::#KROMA_FILTER_BICUBIC)
+*clip = Kroma::NewPath()
+Kroma::PathAddRoundRect(*clip, 0, 0, 320, 200, 18, 18)
+Kroma::SetClipPath(*clip, *ctx)
+Kroma::BlitImage(*thumb, 0, 0, 320, 200, 1.0, *ctx)
+Kroma::ClearClip(*ctx)
+Kroma::FreePath(*clip)
+Kroma::DestroyImage(*thumb)</code></pre>
+    <p>Effects are in-place image operations with optional mask and rectangle parameters. The high-level functions include <code>Blur</code>, <code>GaussianBlur</code>, <code>Grayscale</code>, <code>Sepia</code>, <code>Invert</code>, <code>AdjustBrightness</code>, <code>AdjustContrast</code>, <code>AdjustSaturation</code>, <code>HueRotate</code>, <code>AdjustTemperature</code>, <code>Tint</code>, <code>Threshold</code>, <code>Posterize</code>, <code>GammaCorrection</code>, <code>Levels</code>, <code>Sharpen</code>, <code>Emboss</code>, <code>EdgeDetect</code>, <code>Pixelate</code>, <code>AddNoise</code>, <code>Vignette</code>, <code>Colorize</code>, <code>Duotone</code>, <code>Glow</code>, <code>DropShadow</code>, <code>Outline</code>, <code>ChromaticAberration</code>, <code>Scanlines</code> and <code>Halftone</code>.</p>
+    <p><code>ApplyEffect</code> exposes the same catalogue through a numeric <code>#KROMA_EFFECT_*</code> constant, which is useful for effect browsers and undo stacks. <code>ImageDiff</code>, <code>ImageDiffRect</code>, <code>ImageAverageColor</code>, <code>ImageDominantColor</code> and <code>ImageCountOpaque</code> support comparison and analysis.</p>
+
+    <h2 id="masks">Masks</h2>
+    <p>A <code>KMask</code> is an 8-bit coverage buffer. It can be filled by rectangles, ellipses and paths, converted from an image's luminance or alpha channel, blurred, inverted, combined with another mask and sampled per pixel.</p>
+    <pre><code>*mask = Kroma::NewMask(512, 512, 0)
+Kroma::MaskFillEllipse(*mask, 256, 256, 220, 220, 255)
+Kroma::MaskBlur(*mask, 12.0)
+Kroma::MaskCombine(*mask, *other, Kroma::#KROMA_MASK_MULTIPLY)
+
+Kroma::Grayscale(*image, 1.0, *mask, 0)   ; apply through the mask
+Kroma::FreeMask(*mask)</code></pre>
+    <p><code>MaskFromImage</code> uses perceptual luminance (299/587/114), while <code>MaskFromAlpha</code> reads only the alpha channel. <code>MaskGradient</code> stamps a gradient, <code>MaskBits</code> exposes the buffer, and <code>MaskWidth</code> / <code>MaskHeight</code> report its size.</p>
+
+    <h2 id="svg">SVG</h2>
+    <p>Kroma parses SVG from a string, a file or memory and renders it into any image. <code>GetSVGSize</code> reads the document dimensions; <code>RenderSVG</code> draws at a chosen position, size and opacity.</p>
+    <pre><code>svg$ = "&lt;svg xmlns='http://www.w3.org/2000/svg' width='240' height='120'&gt;" +
+       "&lt;rect x='8' y='8' width='224' height='104' rx='24' fill='#5ef2d6'/&gt;" +
+       "&lt;text x='120' y='68' text-anchor='middle' font-size='24' fill='#09101e'&gt;Kroma&lt;/text&gt;" +
+       "&lt;/svg&gt;"
+Kroma::RenderSVG(*img, svg$, 0, 0, 240, 120)</code></pre>
+    <p>The renderer supports containers (<code>svg</code>, <code>g</code>, <code>a</code>, <code>symbol</code>), <code>rect</code>, <code>circle</code>, <code>ellipse</code>, <code>line</code>, <code>polyline</code>, <code>polygon</code>, <code>path</code> and <code>text</code>, plus translation, scale, rotation, skew and matrix transforms. Fill, stroke, stroke width, opacity, fill/stroke opacity and fill rules are inherited through the tree. Text honours <code>text-anchor</code>, <code>font-family</code>, <code>font-weight</code> and <code>font-style</code>.</p>
+    <p><code>RenderSVG</code> always targets the image you pass. It pushes its own context, draws, then restores the caller's context, so it is safe to call while another context is active.</p>
+
+    <h2 id="outputs">Outputs and interop</h2>
+    <p>Backends share the same surface. At <code>Finish</code>, Kroma synchronizes its buffer to a 32-bit PureBasic mirror and uses the matching <code>DrawImage</code> call:</p>
+    <table>
+      <thead><tr><th>Function</th><th>Backend call</th></tr></thead>
+      <tbody>
+        <tr><td><code>BeginWindow(window)</code></td><td><code>WindowOutput()</code></td></tr>
+        <tr><td><code>BeginCanvas(gadget)</code></td><td><code>CanvasOutput()</code></td></tr>
+        <tr><td><code>BeginScreen(w, h)</code></td><td>screen foreground</td></tr>
+        <tr><td><code>BeginSprite(sprite)</code></td><td><code>SpriteOutput()</code></td></tr>
+        <tr><td><code>BeginImageOutput(pbImage)</code></td><td><code>ImageOutput()</code></td></tr>
+        <tr><td><code>BeginPrinter(w, h)</code></td><td>printer vector unit</td></tr>
+        <tr><td><code>BeginTexture(texture)</code></td><td>3D texture surface</td></tr>
+      </tbody>
+    </table>
+    <p><code>SetOutputOffset</code>, <code>SetOutputAlpha</code> and <code>SetOutputSmoothing</code> tune presentation. A backend that is not available (for example a printer with no print job, or a texture with no 3D engine) fails predictably and reports <code>LastError</code>.</p>
+
+    <h2 id="performance">Performance and threads</h2>
+    <p>The rasterizer uses four vertical subsamples per pixel and analytic horizontal coverage. Fills and strokes are clipped to the surface bounds before any pixel work. Paths are flattened adaptively from control-polygon length, and glyphs are cached per context.</p>
+    <ul>
+      <li>Reuse contexts when redrawing the same target; reuse images instead of recreating them per frame.</li>
+      <li>Prefer <code>FillRect</code> for solid rectangles; it has a fast path that skips coverage generation.</li>
+      <li>Cache gradients, paths and fonts where possible. Constructing them per frame is legal but unnecessary.</li>
+      <li>Run independent contexts on different threads; never share one context between threads.</li>
+      <li>Image-level locks protect pixel access and reference counts. Native PureBasic calls are serialized internally.</li>
+    </ul>
+    <div class="note"><b>Benchmarks.</b> The <code>bench/</code> programs measure colour math, matrices, path measurement, masks, fills, strokes, gradients, image filters, encoding and compositing. Run them on the same machine for relative numbers.</div>
+
+    <h2 id="limits">Limits and guarantees</h2>
+    <ul>
+      <li>At most <code>#KROMA_MAX_STOPS</code> (256) gradient stops and <code>#KROMA_MAX_DASHES</code> (32) dash entries per context.</li>
+      <li>Public failures return <code>0</code> and set a per-call error; no exceptions are used.</li>
+      <li>Every wrapper must be destroyed exactly once. <code>RetainImage</code> creates a second wrapper around the same pixels; both wrappers need one <code>DestroyImage</code> each.</li>
+      <li>Contexts are not thread-safe individually. Images are reference-counted and locked.</li>
+      <li>SVG support is deliberately a practical subset, not a full browser engine: no embedded CSS, scripts, filters or external resources.</li>
+    </ul>
+    <p class="muted">See the <a href="api.html">API reference</a> for every signature, or run <code>examples/99_api_tour.pb</code> to exercise the whole public surface in one image.</p>
+  </article>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>Kroma 1.0.0 &middot; MIT license</span>
+    <span><a href="index.html">Overview</a> &middot; <a href="api.html">API</a> &middot; <a href="../ru/guide.html">Русская версия</a></span>
+  </div>
+</footer>
+
+<script src="../assets/app.js"></script>
+</body>
+</html>

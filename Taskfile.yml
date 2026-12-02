@@ -1,0 +1,54 @@
+version: "3"
+
+# Kroma automation. Run `task` (or `task --list`) from the repository root.
+#
+# The PowerShell drivers are used directly so the same jobs work outside Task
+# and so compiler paths stay overridable at the script level.
+
+tasks:
+  default:
+    desc: List the available tasks
+    cmds:
+      - task --list
+
+  test:
+    desc: Compile and run all 12 test suites
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File tests/run.ps1
+
+  build:
+    desc: Compile all 13 example programs
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_examples.ps1
+
+  examples:
+    desc: Compile and run all examples, saving PNGs and refreshing docs shots
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_examples.ps1 -Run -UpdateDocs
+
+  bench:
+    desc: Compile and run all four benchmark programs
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File bench/run.ps1
+
+  docs:
+    desc: Regenerate the web API index and Markdown API reference
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_docs.ps1
+
+  assets:
+    desc: Rebuild the generated image and SVG content assets
+    cmds:
+      - powershell -NoProfile -Command "& 'C:\Program Files\PureBasic\Compilers\pbcompiler.exe' scripts/make_assets.pb /OUTPUT scripts/make_assets.exe /CONSOLE; if ($LASTEXITCODE -eq 0) { & '.\scripts\make_assets.exe' } else { exit $LASTEXITCODE }"
+
+  verify:
+    desc: Run tests, compile examples and run benchmarks
+    cmds:
+      - task: test
+      - task: build
+      - task: bench
+
+  clean:
+    desc: Remove compiled executables and generated output
+    cmds:
+      - powershell -NoProfile -Command "Get-ChildItem -Path tests,examples,bench,scripts -Filter *.exe -File | Remove-Item -Force -ErrorAction SilentlyContinue; if (Test-Path tests/out) { Get-ChildItem tests/out -File | Remove-Item -Force -ErrorAction SilentlyContinue }; if (Test-Path examples/out) { Get-ChildItem examples/out -Filter *.png -File | Remove-Item -Force -ErrorAction SilentlyContinue }"

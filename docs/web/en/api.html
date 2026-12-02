@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API reference - Kroma</title>
+  <meta name="description" content="Searchable index of all 298 public Kroma procedures and 133 constants, generated from the declaration file.">
+  <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <img src="../assets/logo.svg" alt="Kroma logo">
+      <span><b>Kroma</b><br><span>2D graphics for PureBasic</span></span>
+    </a>
+    <nav class="nav" aria-label="Main navigation">
+      <a href="index.html">Overview</a>
+      <a href="getting-started.html">Getting started</a>
+      <a href="guide.html">Guide</a>
+      <a class="active" href="api.html">API</a>
+    </nav>
+    <div class="lang" aria-label="Language">
+      <a class="on" href="api.html">EN</a>
+      <a href="../ru/api.html">RU</a>
+    </div>
+    <button class="menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+  </div>
+</header>
+
+<main class="wrap doc">
+  <aside class="toc">
+    <h4>Reference</h4>
+    <a href="#functions">Functions</a>
+    <a href="#constants">Constants</a>
+    <a href="getting-started.html">Getting started</a>
+    <a href="guide.html">Architecture guide</a>
+  </aside>
+
+  <article class="prose">
+    <h1>API reference</h1>
+    <p class="lead muted">All public procedures live in the <code>Kroma</code> module. This index is generated from <code>src/kroma_declare.pbi</code>, so it always matches the include you compile against.</p>
+
+    <div class="note">
+      <b>Conventions.</b> Functions return <code>0</code> on failure and set <code>LastError()</code>. Optional <code>*ctx</code> arguments default to the current context. Parameter types use PureBasic suffixes: <code>.i</code> integer, <code>.l</code> 32-bit colour, <code>.d</code> double, <code>.s</code> string, <code>.q</code> 64-bit integer. Pointers are prefixed with <code>*</code>.
+    </div>
+
+    <h2 id="functions">Functions</h2>
+    <div class="api-toolbar">
+      <input id="api-search" class="api-search" type="search" placeholder="Search name, parameter or category..." autocomplete="off" spellcheck="false">
+      <span class="api-total"><strong id="api-total">298</strong> functions</span>
+    </div>
+    <div id="api-root"></div>
+    <div id="api-empty" class="api-empty hidden">No procedure matches that search.</div>
+
+    <h2 id="constants">Constants</h2>
+    <p class="muted">Colour, format, filter, blend, output, error and effect constants. Enumeration values follow declaration order unless an explicit value is shown.</p>
+    <div id="api-constants" class="api-const-grid"></div>
+  </article>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>Kroma 1.0.0 &middot; generated API index</span>
+    <span><a href="index.html">Overview</a> &middot; <a href="guide.html">Guide</a> &middot; <a href="../ru/api.html">Русская версия</a></span>
+  </div>
+</footer>
+
+<script src="../assets/api.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

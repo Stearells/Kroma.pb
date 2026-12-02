@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Руководство по архитектуре - Kroma</title>
+  <meta name="description" content="Как устроены контексты, поверхности, пути, краски, маски, эффекты, текст, SVG и выходы Kroma.">
+  <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <img src="../assets/logo.svg" alt="Логотип Kroma">
+      <span><b>Kroma</b><br><span>2D-графика для PureBasic</span></span>
+    </a>
+    <nav class="nav" aria-label="Основная навигация">
+      <a href="index.html">Обзор</a>
+      <a href="getting-started.html">Начало работы</a>
+      <a class="active" href="guide.html">Руководство</a>
+      <a href="api.html">API</a>
+    </nav>
+    <div class="lang" aria-label="Язык">
+      <a href="../en/guide.html">EN</a>
+      <a class="on" href="guide.html">RU</a>
+    </div>
+    <button class="menu-btn" type="button" aria-label="Открыть меню" aria-expanded="false">Меню</button>
+  </div>
+</header>
+
+<main class="wrap doc">
+  <aside class="toc">
+    <h4>На этой странице</h4>
+    <a href="#model">Модель</a>
+    <a href="#surface">Поверхность и пиксели</a>
+    <a href="#contexts">Контексты</a>
+    <a href="#coordinates">Координаты и трансформации</a>
+    <a href="#state">Состояние и обрезка</a>
+    <a href="#paths">Пути</a>
+    <a href="#paints">Краски и градиенты</a>
+    <a href="#drawing">Примитивы</a>
+    <a href="#text">Текст</a>
+    <a href="#images">Изображения и эффекты</a>
+    <a href="#masks">Маски</a>
+    <a href="#svg">SVG</a>
+    <a href="#outputs">Выходы и совместимость</a>
+    <a href="#performance">Производительность и потоки</a>
+    <a href="#limits">Ограничения и гарантии</a>
+  </aside>
+
+  <article class="prose">
+    <h1>Руководство по архитектуре</h1>
+    <p class="lead muted">Kroma намеренно проста на уровне API и явна внутри: одна поверхность, один контекст, один растеризатор и небольшой набор непрозрачных дескрипторов.</p>
+
+    <h2 id="model">Модель</h2>
+    <p>Всё начинается с <code>KImage</code>: 32-битного RGBA-буфера с шириной, высотой, шагом строки и счётчиком ссылок. <code>KContext</code> привязывает состояние рисования к изображению и хранит пути, краски, обрезки и трансформации. Команды растеризуются сразу; нет ни отложенного графа сцены, ни списка команд GPU.</p>
+    <pre><code>KImage  ->  KContext  ->  растеризатор  ->  поверхность  ->  бэкенд
+                                  ^
+                            путь / краска / клип</code></pre>
+    <p>Текст, градиенты, маски и эффекты используют ту же поверхность. Маска - это буфер по байту на пиксель, а не второй путь рендеринга. Градиент выбирается по пикселю через текущую трансформацию. Эффект - обычная операция над изображением с необязательной маской и прямоугольником.</p>
+
+    <h2 id="surface">Поверхность и пиксели</h2>
+    <p>Нативный формат Kroma - <code>$AABBGGRR</code>, тот же, что у 32-битных изображений PureBasic и функции <code>RGBA()</code>. Младший байт - красный, старший - альфа. <code>Red()</code>, <code>Green()</code>, <code>Blue()</code> и <code>Alpha()</code> работают с цветами Kroma напрямую.</p>
+    <pre><code>c = Kroma::Color(20, 140, 220, 200)
+Debug Red(c)                          ; 20
+Debug Green(c)                        ; 140
+Debug Blue(c)                         ; 220
+Debug Alpha(c)                        ; 200</code></pre>
+    <p>Для отдельных пикселей используйте <code>GetPixel</code> и <code>SetPixel</code>, для прямого доступа - <code>ImagePixels</code> и <code>ImageStride</code>, для массовых операций - <code>ClearImage</code>, <code>CopyImageTo</code>, <code>CopyImageRect</code> и <code>GrabImageRect</code>. Запись пикселей защищена блокировкой изображения, поэтому изображения можно совместно использовать в контекстах разных потоков, если один контекст не используется одновременно.</p>
+
+    <h2 id="contexts">Контексты</h2>
+    <p><code>Begin</code> и функции вывода <code>Begin*</code> создают контекст и делают его текущим. <code>Finish</code> освобождает его и для бэкенда выводит результат. Всегда закрывайте контекст:</p>
+    <pre><code>*ctx = Kroma::Begin(*img)
+Kroma::Clear(Kroma::Color(12, 16, 30), *ctx)
+Kroma::FillCircle(320, 180, 120, Kroma::Color(94, 242, 214), *ctx)
+Kroma::Finish(*ctx)</code></pre>
+    <p>Большинство процедур принимают необязательный <code>*ctx</code>. Если его опустить, используется текущий контекст. Внутри вспомогательных процедур лучше передавать контекст явно: это сохраняет активный контекст стабильным, когда для отдельной плитки вызывается другой <code>Begin</code>.</p>
+    <div class="note"><b>Композиция вне экрана.</b> <code>BeginOutput</code> создаёт отдельную поверхность и контекст. Рисуйте, вызовите <code>Flush</code> или <code>Finish</code>, а если пиксели нужны после завершения - клонируйте <code>ContextImage</code> до <code>Finish</code>.</div>
+    <p>Полезные функции жизненного цикла: <code>CurrentContext</code>, <code>ContextImage</code>, <code>ContextWidth</code>, <code>ContextHeight</code>, <code>Flush</code> и <code>Present</code>.</p>
+
+    <h2 id="coordinates">Координаты и трансформации</h2>
+    <p>Координаты задаются в пикселях, начало - в левом верхнем углу, Y растёт вниз. Матрица контекста аффинная и включает перенос, поворот, масштаб и наклон. Трансформации компонуются с текущей матрицей:</p>
+    <pre><code>Kroma::SaveState(*ctx)
+Kroma::TranslateContext(400, 300)
+Kroma::RotateContextDeg(18)
+Kroma::ScaleContext(1.2, 0.8)
+Kroma::FillRoundRect(-90, -50, 180, 100, 18, 18, Kroma::Color(90, 168, 255), *ctx)
+Kroma::RestoreState(*ctx)</code></pre>
+    <p><code>GetTransform</code> читает текущую матрицу, <code>SetTransform</code> устанавливает её, <code>ResetTransform</code> возвращает единичную. Помощники матриц - чистые операции над значениями: <code>MatrixIdentity</code>, <code>MatrixTranslate</code>, <code>MatrixRotate</code>, <code>MatrixRotateDeg</code>, <code>MatrixScale</code>, <code>MatrixSkew</code>, <code>MatrixMultiply</code>, <code>MatrixInvert</code>, <code>MatrixDecompose</code> и <code>MatrixTransformPoint</code>.</p>
+    <p>При трансформации пути толщина обводки тоже трансформируется. Пути обрезки растеризуются в пространстве устройства, поэтому область обрезки остаётся стабильной при изменении матрицы.</p>
+
+    <h2 id="state">Состояние и обрезка</h2>
+    <p>Контекст хранит краску заливки, краску обводки, цвет текста, шрифт, режим смешивания, глобальную альфу, толщину линии, окончания, соединения, предел митры, штриховку, правило заливки, стек обрезки, параметры вывода и трансформацию. <code>SaveState</code> / <code>RestoreState</code> сохраняют и восстанавливают это состояние.</p>
+    <pre><code>Kroma::SaveState(*ctx)
+Kroma::SetBlendMode(Kroma::#KROMA_BLEND_SCREEN, *ctx)
+Kroma::SetGlobalAlpha(0.6, *ctx)
+Kroma::BlitImage(*texture, 0, 0, 800, 600, 1.0, *ctx)
+Kroma::RestoreState(*ctx)</code></pre>
+    <p>Обрезка бывает двух видов. Прямоугольная дешевле и задаётся <code>SetClipRect</code>; стек - <code>PushClipRect</code> и <code>PopClip</code>. Обрезка путём строит маску покрытия и задаётся <code>SetClipPath</code> или <code>PushClipPath</code>. <code>ClearClip</code> снимает всю обрезку.</p>
+    <p>Параметры линий независимы от геометрии: <code>SetLineCap</code>, <code>SetLineJoin</code>, <code>SetMiterLimit</code>, <code>SetDash</code>, <code>SetDashPattern</code> и <code>ClearDash</code>.</p>
+
+    <h2 id="paths">Пути</h2>
+    <p><code>KPath</code> - центральный тип геометрии. Он хранит команды move, line, quadratic, cubic и close; базовые фигуры добавляются как сегменты пути.</p>
+    <pre><code>*p = Kroma::NewPath()
+Kroma::PathMoveTo(*p, 40, 40)
+Kroma::PathLineTo(*p, 300, 40)
+Kroma::PathCubicTo(*p, 360, 40, 360, 220, 300, 220)
+Kroma::PathLineTo(*p, 40, 220)
+Kroma::PathClose(*p)
+
+Kroma::SetFillColor(Kroma::Color(94, 242, 214, 180), *ctx)
+Kroma::FillShape(*p, Kroma::#KROMA_CURRENT, *ctx)
+Kroma::SetStrokeColor(Kroma::Color(255, 255, 255), *ctx)
+Kroma::SetStrokeWidth(3.0, *ctx)
+Kroma::StrokeShape(*p, Kroma::#KROMA_CURRENT, 3.0, *ctx)
+Kroma::FreePath(*p)</code></pre>
+    <p>Помощники фигур: <code>PathAddRect</code>, <code>PathAddRoundRect</code>, <code>PathAddCircle</code>, <code>PathAddEllipse</code>, <code>PathAddPolygon</code>, <code>PathAddArc</code>, <code>PathArcTo</code> и <code>PathAddPath</code>. Информация о пути доступна через <code>PathBounds</code>, <code>PathContains</code>, <code>PathPointAt</code>, <code>PathTotalLength</code>, <code>PathIsEmpty</code> и <code>PathTransform</code>. <code>PathFromSVG</code> разбирает строку path data SVG.</p>
+    <p>По умолчанию заливка использует правило non-zero. Переключение - <code>SetFillRule(#KROMA_FILL_EVENODD)</code>. Геометрия обводки строится как объединение замкнутых полигонов и заливается по non-zero, что даёт стабильные соединения и окончания при любой толщине.</p>
+
+    <h2 id="paints">Краски и градиенты</h2>
+    <p>Заливка и обводка могут быть сплошным цветом, градиентом или текстурой. Градиент настраивается один раз и устанавливается через <code>SetFillGradient</code> или <code>SetStrokeGradient</code>:</p>
+    <pre><code>*g = Kroma::NewGradient(Kroma::#KROMA_GRADIENT_LINEAR)
+Kroma::GradientAddStop(*g, 0.00, Kroma::Color(94, 242, 214))
+Kroma::GradientAddStop(*g, 0.55, Kroma::Color(90, 168, 255))
+Kroma::GradientAddStop(*g, 1.00, Kroma::Color(176, 107, 255))
+Kroma::GradientSetLinear(*g, 0, 0, 800, 600)
+Kroma::GradientSetSpread(*g, Kroma::#KROMA_SPREAD_REFLECT)
+Kroma::SetFillGradient(*g, *ctx)
+Kroma::FillRoundRect(40, 40, 720, 520, 28, 28, Kroma::#KROMA_CURRENT, *ctx)
+Kroma::FreeGradient(*g)</code></pre>
+    <p>Четыре типа градиента: линейный, радиальный, круговой (sweep) и ромбовидный. <code>GradientSetOpacity</code> умножает прозрачность остановок, <code>GradientSetSpread</code> выбирает pad, repeat или reflect, а <code>GradientClearStops</code> / <code>GradientStopCount</code> управляют списком остановок.</p>
+    <p>Текстуры - обычные изображения Kroma, выбираемые через текущую трансформацию; их устанавливают <code>SetFillTexture</code> и <code>SetStrokeTexture</code>. Координаты текстуры заворачиваются по размеру исходного изображения, что даёт тайловую кисть без отдельного режима.</p>
+
+    <h2 id="drawing">Примитивы</h2>
+    <p>Слой рисования покрывает больше, чем команды 2D Drawing и VectorDrawing PureBasic. Кроме прямоугольников, скруглённых прямоугольников, окружностей, эллипсов, треугольников, полигонов, линий, дуг, секторов, хорд и колец есть звёзды, сетки, шахматные узоры, сплайны, стрелки, прямоугольники с тенью и фигуры на путях.</p>
+    <table>
+      <thead><tr><th>Семейство</th><th>Примеры</th></tr></thead>
+      <tbody>
+        <tr><td>Прямоугольники</td><td><code>FillRect</code>, <code>StrokeRect</code>, <code>FillRoundRect</code>, <code>StrokeRoundRect</code>, <code>FillShadowRect</code></td></tr>
+        <tr><td>Круглые</td><td><code>FillCircle</code>, <code>StrokeCircle</code>, <code>FillEllipse</code>, <code>StrokeEllipse</code>, <code>FillRing</code>, <code>StrokeRing</code></td></tr>
+        <tr><td>Угловые</td><td><code>DrawArc</code>, <code>FillPie</code>, <code>FillChord</code>, <code>FillStar</code>, <code>StrokeStar</code></td></tr>
+        <tr><td>Полигоны</td><td><code>FillTriangle</code>, <code>StrokeTriangle</code>, <code>FillPolygon</code>, <code>StrokePolygon</code>, <code>DrawPolyline</code></td></tr>
+        <tr><td>Кривые</td><td><code>DrawCubic</code>, <code>DrawQuadratic</code>, <code>DrawSpline</code>, <code>DrawArrow</code></td></tr>
+        <tr><td>Узоры</td><td><code>FillGrid</code>, <code>FillCheckerboard</code>, <code>FillShape</code>, <code>StrokeShape</code>, <code>DrawShape</code></td></tr>
+      </tbody>
+    </table>
+    <p>Все примитивы учитывают текущую краску заливки и обводки, трансформацию, обрезку, режим смешивания, глобальную альфу, штриховку и параметры линий.</p>
+
+    <h2 id="text">Текст</h2>
+    <p>Шрифты создаются через <code>NewFont(name, size, flags)</code>; пустое имя означает семейство по умолчанию. Шрифт - дескриптор: установите его через <code>SetFont</code> и освободите через <code>DestroyFont</code>. <code>CloneFont</code>, <code>GetFont</code> и <code>FontInfo</code> помогают с общими и инспектируемыми шрифтами.</p>
+    <pre><code>*title = Kroma::NewFont("Georgia", 34, Kroma::#KROMA_TEXT_BOLD)
+Kroma::SetFont(*title, *ctx)
+Kroma::SetTextColor(Kroma::Color(240, 248, 255), *ctx)
+Kroma::DrawString("Rendered by Kroma", 40, 40, Kroma::#KROMA_CURRENT, *ctx)
+
+Debug Kroma::MeasureTextWidth("Rendered by Kroma", *title)
+Debug Kroma::MeasureTextHeight("Rendered by Kroma", *title)</code></pre>
+    <p>Размещение текста: <code>DrawStringRotated</code>, <code>DrawStringBox</code> с горизонтальным и вертикальным выравниванием, <code>DrawStringOnPath</code> и <code>FillString</code>, который заливает глифы текущей краской вместо сплошного цвета. Для тонкой настройки есть <code>SetTextAlign</code>, <code>SetTextAntialias</code>, <code>TextAscent</code> и <code>TextDescent</code>.</p>
+    <p>Покрытие глифов кэшируется в контексте. Нативный текстовый движок PB возвращает непрозрачный прямоугольник, поэтому Kroma вычисляет покрытие по яркости каналов RGB, а не по альфе.</p>
+
+    <h2 id="images">Изображения и эффекты</h2>
+    <p>Изображения можно масштабировать, обрезать, отражать, поворачивать, тайлить, обрезать поля и компоновать. Масштабирование поддерживает nearest, bilinear, bicubic и Lanczos через <code>#KROMA_FILTER_*</code>. <code>ScaleImageFit</code> и <code>ScaleImageCover</code> реализуют две типовые политики компоновки.</p>
+    <pre><code>*thumb = Kroma::CloneImage(*photo)
+Kroma::ScaleImageCover(*thumb, 320, 200, Kroma::#KROMA_FILTER_BICUBIC)
+*clip = Kroma::NewPath()
+Kroma::PathAddRoundRect(*clip, 0, 0, 320, 200, 18, 18)
+Kroma::SetClipPath(*clip, *ctx)
+Kroma::BlitImage(*thumb, 0, 0, 320, 200, 1.0, *ctx)
+Kroma::ClearClip(*ctx)
+Kroma::FreePath(*clip)
+Kroma::DestroyImage(*thumb)</code></pre>
+    <p>Эффекты - операции над изображением на месте с необязательной маской и прямоугольником. Основные функции: <code>Blur</code>, <code>GaussianBlur</code>, <code>Grayscale</code>, <code>Sepia</code>, <code>Invert</code>, <code>AdjustBrightness</code>, <code>AdjustContrast</code>, <code>AdjustSaturation</code>, <code>HueRotate</code>, <code>AdjustTemperature</code>, <code>Tint</code>, <code>Threshold</code>, <code>Posterize</code>, <code>GammaCorrection</code>, <code>Levels</code>, <code>Sharpen</code>, <code>Emboss</code>, <code>EdgeDetect</code>, <code>Pixelate</code>, <code>AddNoise</code>, <code>Vignette</code>, <code>Colorize</code>, <code>Duotone</code>, <code>Glow</code>, <code>DropShadow</code>, <code>Outline</code>, <code>ChromaticAberration</code>, <code>Scanlines</code> и <code>Halftone</code>.</p>
+    <p><code>ApplyEffect</code> открывает тот же каталог через числовую константу <code>#KROMA_EFFECT_*</code> - удобно для браузеров эффектов и стека отмены. <code>ImageDiff</code>, <code>ImageDiffRect</code>, <code>ImageAverageColor</code>, <code>ImageDominantColor</code> и <code>ImageCountOpaque</code> помогают сравнивать и анализировать изображения.</p>
+
+    <h2 id="masks">Маски</h2>
+    <p><code>KMask</code> - 8-битный буфер покрытия. Его можно заполнять прямоугольниками, эллипсами и путями, строить по яркости или альфе изображения, размывать, инвертировать, комбинировать с другой маской и читать по пикселям.</p>
+    <pre><code>*mask = Kroma::NewMask(512, 512, 0)
+Kroma::MaskFillEllipse(*mask, 256, 256, 220, 220, 255)
+Kroma::MaskBlur(*mask, 12.0)
+Kroma::MaskCombine(*mask, *other, Kroma::#KROMA_MASK_MULTIPLY)
+
+Kroma::Grayscale(*image, 1.0, *mask, 0)
+Kroma::FreeMask(*mask)</code></pre>
+    <p><code>MaskFromImage</code> использует перцептивную яркость (299/587/114), а <code>MaskFromAlpha</code> читает только альфа-канал. <code>MaskGradient</code> штампует градиент, <code>MaskBits</code> отдаёт буфер, <code>MaskWidth</code> / <code>MaskHeight</code> сообщают размер.</p>
+
+    <h2 id="svg">SVG</h2>
+    <p>Kroma разбирает SVG из строки, файла или памяти и рисует его в любое изображение. <code>GetSVGSize</code> читает размеры документа; <code>RenderSVG</code> рисует в заданной позиции, размере и прозрачности.</p>
+    <pre><code>svg$ = "&lt;svg xmlns='http://www.w3.org/2000/svg' width='240' height='120'&gt;" +
+       "&lt;rect x='8' y='8' width='224' height='104' rx='24' fill='#5ef2d6'/&gt;" +
+       "&lt;text x='120' y='68' text-anchor='middle' font-size='24' fill='#09101e'&gt;Kroma&lt;/text&gt;" +
+       "&lt;/svg&gt;"
+Kroma::RenderSVG(*img, svg$, 0, 0, 240, 120)</code></pre>
+    <p>Рендерер поддерживает контейнеры (<code>svg</code>, <code>g</code>, <code>a</code>, <code>symbol</code>), <code>rect</code>, <code>circle</code>, <code>ellipse</code>, <code>line</code>, <code>polyline</code>, <code>polygon</code>, <code>path</code> и <code>text</code>, а также трансформации translate, scale, rotate, skew и matrix. Заливка, обводка, толщина, прозрачность, opacity заливки/обводки и правила заливки наследуются по дереву. Текст учитывает <code>text-anchor</code>, <code>font-family</code>, <code>font-weight</code> и <code>font-style</code>.</p>
+    <p><code>RenderSVG</code> всегда рисует в переданное изображение. Она открывает собственный контекст, рисует и восстанавливает контекст вызывающего кода, поэтому её безопасно вызывать при активном другом контексте.</p>
+
+    <h2 id="outputs">Выходы и совместимость</h2>
+    <p>Бэкенды используют одну и ту же поверхность. При <code>Finish</code> Kroma синхронизирует буфер с 32-битным зеркалом PureBasic и вызывает соответствующий <code>DrawImage</code>:</p>
+    <table>
+      <thead><tr><th>Функция</th><th>Вызов бэкенда</th></tr></thead>
+      <tbody>
+        <tr><td><code>BeginWindow(window)</code></td><td><code>WindowOutput()</code></td></tr>
+        <tr><td><code>BeginCanvas(gadget)</code></td><td><code>CanvasOutput()</code></td></tr>
+        <tr><td><code>BeginScreen(w, h)</code></td><td>передний план экрана</td></tr>
+        <tr><td><code>BeginSprite(sprite)</code></td><td><code>SpriteOutput()</code></td></tr>
+        <tr><td><code>BeginImageOutput(pbImage)</code></td><td><code>ImageOutput()</code></td></tr>
+        <tr><td><code>BeginPrinter(w, h)</code></td><td>векторный вывод принтера</td></tr>
+        <tr><td><code>BeginTexture(texture)</code></td><td>поверхность 3D-текстуры</td></tr>
+      </tbody>
+    </table>
+    <p><code>SetOutputOffset</code>, <code>SetOutputAlpha</code> и <code>SetOutputSmoothing</code> настраивают вывод. Недоступный бэкенд (например, принтер без задания печати или текстура без 3D-движка) предсказуемо завершается ошибкой и сообщает её через <code>LastError</code>.</p>
+
+    <h2 id="performance">Производительность и потоки</h2>
+    <p>Растеризатор использует четыре вертикальных подвыборки на пиксель и аналитическое горизонтальное покрытие. Заливки и обводки обрезаются по границам поверхности до работы с пикселями. Пути уплощаются адаптивно по длине контрольного полигона, глифы кэшируются в контексте.</p>
+    <ul>
+      <li>Повторно используйте контексты при перерисовке одной цели и изображения вместо создания каждый кадр.</li>
+      <li>Для сплошных прямоугольников предпочитайте <code>FillRect</code>: у него есть быстрый путь без генерации покрытия.</li>
+      <li>Кэшируйте градиенты, пути и шрифты. Создавать их каждый кадр можно, но не нужно.</li>
+      <li>Независимые контексты можно запускать в разных потоках; один контекст между потоками делить нельзя.</li>
+      <li>Блокировки уровня изображения защищают пиксели и счётчики ссылок. Нативные вызовы PureBasic сериализуются внутри.</li>
+    </ul>
+    <div class="note"><b>Бенчмарки.</b> Программы в <code>bench/</code> измеряют цветовую математику, матрицы, измерение путей, маски, заливки, обводки, градиенты, фильтры, кодирование и композитинг. Запускайте их на одной машине для относительных чисел.</div>
+
+    <h2 id="limits">Ограничения и гарантии</h2>
+    <ul>
+      <li>Не более <code>#KROMA_MAX_STOPS</code> (256) остановок градиента и <code>#KROMA_MAX_DASHES</code> (32) элементов штриховки на контекст.</li>
+      <li>Публичные ошибки возвращают <code>0</code> и устанавливают код; исключения не используются.</li>
+      <li>Каждую обёртку нужно уничтожить ровно один раз. <code>RetainImage</code> создаёт вторую обёртку вокруг тех же пикселей; каждой нужен свой <code>DestroyImage</code>.</li>
+      <li>Отдельный контекст не потокобезопасен. Изображения используют счётчик ссылок и блокировки.</li>
+      <li>Поддержка SVG - практичное подмножество, а не полноценный браузерный движок: без встроенного CSS, скриптов, фильтров и внешних ресурсов.</li>
+    </ul>
+    <p class="muted">Все сигнатуры - в <a href="api.html">справочнике API</a>. Чтобы прогнать весь публичный API одной картинкой, запустите <code>examples/99_api_tour.pb</code>.</p>
+  </article>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>Kroma 1.0.0 &middot; лицензия MIT</span>
+    <span><a href="index.html">Обзор</a> &middot; <a href="api.html">API</a> &middot; <a href="../en/guide.html">English version</a></span>
+  </div>
+</footer>
+
+<script src="../assets/app.js"></script>
+</body>
+</html>

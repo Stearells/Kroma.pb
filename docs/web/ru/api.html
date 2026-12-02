@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Справочник API - Kroma</title>
+  <meta name="description" content="Индекс всех 298 публичных процедур и 133 констант Kroma с поиском, сгенерированный из файла объявлений.">
+  <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <img src="../assets/logo.svg" alt="Логотип Kroma">
+      <span><b>Kroma</b><br><span>2D-графика для PureBasic</span></span>
+    </a>
+    <nav class="nav" aria-label="Основная навигация">
+      <a href="index.html">Обзор</a>
+      <a href="getting-started.html">Начало работы</a>
+      <a href="guide.html">Руководство</a>
+      <a class="active" href="api.html">API</a>
+    </nav>
+    <div class="lang" aria-label="Язык">
+      <a href="../en/api.html">EN</a>
+      <a class="on" href="api.html">RU</a>
+    </div>
+    <button class="menu-btn" type="button" aria-label="Открыть меню" aria-expanded="false">Меню</button>
+  </div>
+</header>
+
+<main class="wrap doc">
+  <aside class="toc">
+    <h4>Справочник</h4>
+    <a href="#functions">Функции</a>
+    <a href="#constants">Константы</a>
+    <a href="getting-started.html">Начало работы</a>
+    <a href="guide.html">Руководство по архитектуре</a>
+  </aside>
+
+  <article class="prose">
+    <h1>Справочник API</h1>
+    <p class="lead muted">Все публичные процедуры находятся в модуле <code>Kroma</code>. Индекс сгенерирован из <code>src/kroma_declare.pbi</code>, поэтому всегда соответствует подключаемому файлу.</p>
+
+    <div class="note">
+      <b>Соглашения.</b> При ошибке функции возвращают <code>0</code> и устанавливают <code>LastError()</code>. Необязательный <code>*ctx</code> по умолчанию означает текущий контекст. Суффиксы типов PureBasic: <code>.i</code> - integer, <code>.l</code> - 32-битный цвет, <code>.d</code> - double, <code>.s</code> - строка, <code>.q</code> - 64-битное целое. Указатели начинаются с <code>*</code>.
+    </div>
+
+    <h2 id="functions">Функции</h2>
+    <div class="api-toolbar">
+      <input id="api-search" class="api-search" type="search" placeholder="Поиск по имени, параметру или категории..." autocomplete="off" spellcheck="false">
+      <span class="api-total"><strong id="api-total">298</strong> функций</span>
+    </div>
+    <div id="api-root"></div>
+    <div id="api-empty" class="api-empty hidden">По этому запросу процедуры не найдены.</div>
+
+    <h2 id="constants">Константы</h2>
+    <p class="muted">Константы цветов, форматов, фильтров, смешивания, выходов, ошибок и эффектов. Значения перечислений идут в порядке объявления, если явное значение не указано.</p>
+    <div id="api-constants" class="api-const-grid"></div>
+  </article>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>Kroma 1.0.0 &middot; сгенерированный индекс API</span>
+    <span><a href="index.html">Обзор</a> &middot; <a href="guide.html">Руководство</a> &middot; <a href="../en/api.html">English version</a></span>
+  </div>
+</footer>
+
+<script src="../assets/api.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

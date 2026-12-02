@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kroma - modern 2D graphics for PureBasic</title>
+  <meta name="description" content="Kroma is a fast, modular 2D graphics framework for PureBasic with images, paths, transforms, text, effects, masks, SVG and every native drawing output.">
+  <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <img src="../assets/logo.svg" alt="Kroma logo">
+      <span><b>Kroma</b><br><span>2D graphics for PureBasic</span></span>
+    </a>
+    <nav class="nav" aria-label="Main navigation">
+      <a class="active" href="index.html">Overview</a>
+      <a href="getting-started.html">Getting started</a>
+      <a href="guide.html">Guide</a>
+      <a href="api.html">API</a>
+    </nav>
+    <div class="lang" aria-label="Language">
+      <a class="on" href="index.html">EN</a>
+      <a href="../ru/index.html">RU</a>
+    </div>
+    <button class="menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <div class="kicker">v1.0.0 &middot; PureBasic &middot; MIT</div>
+        <h1>Fast, precise 2D graphics for PureBasic.</h1>
+        <p class="lead">Kroma is an immediate-mode graphics framework with its own software rasterizer, a single include, and a clean <code>Kroma::</code> API for images, paths, text, effects, masks, gradients and SVG.</p>
+        <div class="actions">
+          <a class="btn primary" href="getting-started.html">Start building &rarr;</a>
+          <a class="btn ghost" href="api.html">API reference</a>
+        </div>
+        <div class="pill-row">
+          <span class="chip">298 procedures</span>
+          <span class="chip">133 constants</span>
+          <span class="chip">7 native outputs</span>
+          <span class="chip">12 test suites</span>
+        </div>
+      </div>
+      <div class="hero-art">
+        <img src="../assets/shots/12_dashboard.png" alt="A dark analytics dashboard rendered entirely with Kroma">
+        <div class="caption">A complete dashboard rendered on one Kroma image surface.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Why Kroma</div>
+        <h2>One rendering model. No surprises.</h2>
+        <p>Every primitive, path, glyph and effect lands in the same 32-bit RGBA surface. That means the same code produces identical pixels whether it ends up in a window, a canvas, a sprite, a printer or a plain image.</p>
+      </div>
+      <div class="grid g3">
+        <article class="card">
+          <div class="ico">&#9635;</div>
+          <h3>One self-contained surface</h3>
+          <p>Kroma owns its pixel buffer and rasterizer. There is no hidden GPU state, no context loss, and no dependency beyond the PureBasic standard library.</p>
+        </article>
+        <article class="card blue">
+          <div class="ico">&#10148;</div>
+          <h3>Paths at the centre</h3>
+          <p>Move, line, quadratic and cubic curves, arcs, circles, rounded rectangles, polygons and SVG path data, all share one <code>KPath</code> type.</p>
+        </article>
+        <article class="card violet">
+          <div class="ico">&#10022;</div>
+          <h3>Effects are image operations</h3>
+          <p>Blur, glow, chromatic aberration, duotone, noise, sharpen and 20 more filters work on any image, with optional masks and rectangles.</p>
+        </article>
+        <article class="card amber">
+          <div class="ico">&#9998;</div>
+          <h3>Text that belongs</h3>
+          <p>Measurement, alignment boxes, rotated strings, text on a path, fill-painted strings and cached glyph coverage share the same drawing pipeline.</p>
+        </article>
+        <article class="card">
+          <div class="ico">&#8644;</div>
+          <h3>Native PureBasic interop</h3>
+          <p>Read a PB image into Kroma, write a Kroma image back to a PB image, or blit directly into any drawing target. Both directions are lossless 32-bit.</p>
+        </article>
+        <article class="card blue">
+          <div class="ico">&#9881;</div>
+          <h3>Built to be verified</h3>
+          <p>Twelve test suites cover the public surface. Thirteen examples cover every declared procedure, and four benchmark programs keep an eye on throughput.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Outputs</div>
+        <h2>The same drawing code, every destination.</h2>
+        <p>Begin a context for the target you already have. Finish it and Kroma blits the finished surface through a 32-bit PureBasic mirror image.</p>
+      </div>
+      <table>
+        <thead><tr><th>Target</th><th>Entry point</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>Kroma image</td><td><code>Begin(*img)</code></td><td>Direct rendering, no copy on finish.</td></tr>
+          <tr><td>Native PB image</td><td><code>BeginImageOutput(image)</code></td><td>Works with any 24/32-bit PB image.</td></tr>
+          <tr><td>Window</td><td><code>BeginWindow(window)</code></td><td>Uses <code>WindowOutput()</code> and alpha blending.</td></tr>
+          <tr><td>Canvas gadget</td><td><code>BeginCanvas(gadget)</code></td><td>Ideal for editor and tool panels.</td></tr>
+          <tr><td>Screen</td><td><code>BeginScreen(w, h)</code></td><td>Requires an open screen.</td></tr>
+          <tr><td>Sprite</td><td><code>BeginSprite(sprite)</code></td><td>Useful for game UI and atlases.</td></tr>
+          <tr><td>Printer</td><td><code>BeginPrinter(w, h)</code></td><td>Prepare pages at print resolution.</td></tr>
+          <tr><td>Texture</td><td><code>BeginTexture(texture)</code></td><td>Requires the 3D subsystem.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Quick start</div>
+        <h2>Five lines to a PNG.</h2>
+      </div>
+      <pre><code>XIncludeFile "Kroma.pbi"
+
+*img = Kroma::NewImage(640, 360, Kroma::#KROMA_WHITE)
+*ctx = Kroma::Begin(*img)
+Kroma::SetFillColor(Kroma::Color(94, 242, 214))
+Kroma::FillRoundRect(40, 40, 300, 160, 24, 24)
+*font = Kroma::NewFont("Segoe UI", 22, Kroma::#KROMA_TEXT_BOLD)
+Kroma::SetFont(*font)
+Kroma::SetTextColor(Kroma::#KROMA_WHITE)
+Kroma::DrawString("Hello, Kroma!", 40, 230)
+Kroma::DestroyFont(*font)
+Kroma::Finish(*ctx)
+
+Kroma::SaveImageFile(*img, "hello.png")
+Kroma::DestroyImage(*img)</code></pre>
+      <div class="actions">
+        <a class="btn primary" href="getting-started.html">Full setup guide</a>
+        <a class="btn ghost" href="guide.html">Read the architecture guide</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Gallery</div>
+        <h2>What the examples actually produce.</h2>
+        <p>Every picture below was written by a program in <code>examples/</code> and saved through Kroma's PNG encoder.</p>
+      </div>
+      <div class="shots">
+        <a class="shot" href="../assets/shots/02_primitives.png"><img src="../assets/shots/02_primitives.png" alt="Primitives example"><span>02 &middot; Primitives and geometry</span></a>
+        <a class="shot" href="../assets/shots/06_effects.png"><img src="../assets/shots/06_effects.png" alt="Effects example"><span>06 &middot; Image effects</span></a>
+        <a class="shot" href="../assets/shots/07_text.png"><img src="../assets/shots/07_text.png" alt="Text example"><span>07 &middot; Text and typography</span></a>
+        <a class="shot" href="../assets/shots/08_masks.png"><img src="../assets/shots/08_masks.png" alt="Masks example"><span>08 &middot; Masks and clipping</span></a>
+        <a class="shot" href="../assets/shots/09_svg.png"><img src="../assets/shots/09_svg.png" alt="SVG example"><span>09 &middot; SVG rendering</span></a>
+        <a class="shot" href="../assets/shots/99_api_tour.png"><img src="../assets/shots/99_api_tour.png" alt="API tour example"><span>99 &middot; The full API tour</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="card" style="background:linear-gradient(120deg, rgba(94,242,214,.10), rgba(90,168,255,.08)); border-color:rgba(94,242,214,.24);">
+        <h2 style="margin-top:0">Ready to draw?</h2>
+        <p class="muted">Read the setup guide, open the API reference, or launch the API tour example and see all 298 procedures in one picture.</p>
+        <div class="actions">
+          <a class="btn primary" href="getting-started.html">Getting started</a>
+          <a class="btn ghost" href="api.html">Browse the API</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>Kroma 1.0.0 &middot; MIT license &middot; PureBasic 6+</span>
+    <span><a href="../ru/index.html">Русская версия</a> &middot; <a href="api.html">API</a> &middot; <a href="guide.html">Guide</a></span>
+  </div>
+</footer>
+
+<script src="../assets/app.js"></script>
+</body>
+</html>

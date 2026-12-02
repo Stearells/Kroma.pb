@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Kroma logo">
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#121626"/>
+  <rect x="9" y="9" width="238" height="238" rx="55" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="2"/>
+  <rect x="76" y="62" width="34" height="132" rx="10" fill="#5ef2d6"/>
+  <polygon points="110,128 186,64 186,104" fill="#5aa8ff"/>
+  <polygon points="110,128 186,152 186,192" fill="#b06bff"/>
+  <circle cx="190" cy="72" r="15" fill="#ffb35c"/>
+</svg>

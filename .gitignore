@@ -1,0 +1,21 @@
+# PureBasic build artifacts
+*.exe
+*.obj
+*.lib
+*.pdb
+*.ilk
+*.exp
+
+# Generated example renders and scratch output
+examples/out/
+tests/out/
+scripts/tmp/
+
+# Editor and OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local documentation preview
+docs/.cache/
