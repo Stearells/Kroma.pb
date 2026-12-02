@@ -197,4 +197,4 @@ Taskfile.yml           test / build / examples / bench / docs / verify
 
 ## License
 
-Kroma is released under the [MIT License](LICENSE). Copyright (c) 2026 Kroma contributors.
+Kroma is released under the [MIT License](LICENSE).
